@@ -27,8 +27,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # ubuntu-latest 自带 SDK，但 setup-android@v3 会执行已下线的 `sdkmanager tools` 而失败。
+      # 直接复用 runner 预装 SDK，接受 license 并把 sdkmanager 放进 PATH。
+      - name: Setup Android SDK (runner preinstalled)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          CMDLINE="$SDK/cmdline-tools/16.0/bin"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$CMDLINE" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          if [ -x "$CMDLINE/sdkmanager" ]; then
+            yes | "$CMDLINE/sdkmanager" --licenses > /dev/null || true
+          fi
 
       - name: Install NDK r26 + 移除预装 r29（tauri-cli 会挑最高的 NDK，r29 preview 致构建失败）
         run: |
