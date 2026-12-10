@@ -54,10 +54,14 @@ jobs:
             exit 1
           fi
           echo "CLOUDFLARE_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          ACCOUNTS_JSON="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" https://api.cloudflare.com/client/v4/accounts)" || {
-            echo "Cloudflare Token 校验失败：请确认 GitHub Secret CLOUDFLARE_API_TOKEN 只保存 token 原文（不要带 Bearer、引号或多余空格），并拥有 Account Settings Read 权限。" >&2
+          STATUS="$(curl -sS -o /tmp/cf_accounts.json -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" https://api.cloudflare.com/client/v4/accounts)" || true
+          if [ "$STATUS" != "200" ]; then
+            echo "Cloudflare Token 校验失败：GET /accounts HTTP $STATUS" >&2
+            node -e 'const fs=require("fs");try{const j=JSON.parse(fs.readFileSync("/tmp/cf_accounts.json","utf8"));for(const e of (j.errors||[])){console.log(`Cloudflare error ${e.code}: ${e.message}`)}}catch(e){console.log("无法解析 Cloudflare 错误响应")}' >&2
+            echo "请确认 Secret 只保存 token 原文（不要带 Bearer、引号或多余空格），且 Token 包含 Account Settings Read 权限。" >&2
             exit 1
-          }
+          fi
+          ACCOUNTS_JSON="$(cat /tmp/cf_accounts.json)"
           ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
           if [ -z "$ACCOUNT_ID" ]; then
             ACCOUNT_ID="$(printf '%s' "$ACCOUNTS_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(!j.success||!Array.isArray(j.result)||!j.result.length)process.exit(1);process.stdout.write(j.result[0].id||"")}catch(e){process.exit(1)}})')" || true
