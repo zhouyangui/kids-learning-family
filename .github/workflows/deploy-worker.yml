@@ -39,18 +39,28 @@ jobs:
       - name: 校验 Cloudflare Token 并获取 Account ID
         run: |
           set -euo pipefail
-          TOKEN="${CLOUDFLARE_API_TOKEN:-}"
-          TOKEN="$(printf '%s' "$TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-          case "$TOKEN" in
-            \"*\") TOKEN="${TOKEN#\"}"; TOKEN="${TOKEN%\"}" ;;
-            \'*\') TOKEN="${TOKEN#\'}"; TOKEN="${TOKEN%\'}" ;;
-          esac
-          case "$TOKEN" in
-            [Bb][Ee][Aa][Rr][Ee][Rr]' '*) TOKEN="${TOKEN#* }" ;;
-          esac
-          TOKEN="$(printf '%s' "$TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          TOKEN="$(TOKEN_INPUT="${CLOUDFLARE_API_TOKEN:-}" node <<'NODE'
+          const raw = process.env.TOKEN_INPUT || '';
+          let t = raw.trim();
+          t = t.replace(/^Authorization\s*:\s*/i, '');
+          t = t.replace(/^Bearer\s+/i, '');
+          t = t.replace(/^["'`\u201C\u201D]+|["'`\u201C\u201D]+$/g, '');
+          const bearer = t.match(/Bearer\s+([A-Za-z0-9_-]+)/i);
+          if (bearer) t = bearer[1];
+          if (t.startsWith('{')) {
+            try { const j = JSON.parse(t); t = j.token || j.api_token || j.value || ''; } catch (e) {}
+          }
+          t = t.trim().replace(/^["'`\u201C\u201D]+|["'`\u201C\u201D]+$/g, '').trim();
+          process.stdout.write(t);
+          NODE
+          )"
           if [ -z "$TOKEN" ]; then
             echo "缺少 GitHub Secret CLOUDFLARE_API_TOKEN" >&2
+            exit 1
+          fi
+          echo "Cloudflare token 规范化后长度: ${#TOKEN}"
+          if [[ ! "$TOKEN" =~ ^[A-Za-z0-9_-]{40,}$ ]]; then
+            echo "Cloudflare token 格式不符合预期（长度 ${#TOKEN}）。请确认 Secret 只保存 token 原文，不要带 Bearer、引号、JSON 包装或其他字符。" >&2
             exit 1
           fi
           echo "CLOUDFLARE_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
