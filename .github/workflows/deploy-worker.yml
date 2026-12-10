@@ -3,12 +3,12 @@ name: Deploy Worker (合并到 main 自动部署)
 # 唯一部署源：合并到 main 后由本 CI 部署。
 # 需在仓库 Settings → Secrets and variables → Actions 配置：
 #   Secrets:
-#     CLOUDFLARE_API_TOKEN   Workers 脚本 + R2 + D1 编辑权限的 API Token
+#     CLOUDFLARE_API_TOKEN   Workers 脚本 + R2 + D1 编辑权限的 API Token 原文（不要带 Bearer、引号或多余空格）
 #     PARENT_PIN             家长门 PIN
 #     ACTIVATION_KEY         设备激活密钥（长随机串）
 #     可选：R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_ACCOUNT_ID（本地视频上传需要）
 #   Variables:
-#     CF_ACCOUNT_ID          Cloudflare Account ID
+#     CF_ACCOUNT_ID          可选；留空则由 Token 自动获取
 #     D1_DATABASE_ID         可选；留空则自动创建/复用 child-video-db
 #     CF_DOMAIN              可选；自定义域名，留空则用 *.workers.dev
 on:
@@ -35,6 +35,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: 校验 Cloudflare Token 并获取 Account ID
+        run: |
+          set -euo pipefail
+          TOKEN="${CLOUDFLARE_API_TOKEN:-}"
+          TOKEN="$(printf '%s' "$TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          case "$TOKEN" in
+            \"*\") TOKEN="${TOKEN#\"}"; TOKEN="${TOKEN%\"}" ;;
+            \'*\') TOKEN="${TOKEN#\'}"; TOKEN="${TOKEN%\'}" ;;
+          esac
+          case "$TOKEN" in
+            [Bb][Ee][Aa][Rr][Ee][Rr]' '*) TOKEN="${TOKEN#* }" ;;
+          esac
+          TOKEN="$(printf '%s' "$TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          if [ -z "$TOKEN" ]; then
+            echo "缺少 GitHub Secret CLOUDFLARE_API_TOKEN" >&2
+            exit 1
+          fi
+          echo "CLOUDFLARE_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          ACCOUNTS_JSON="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" https://api.cloudflare.com/client/v4/accounts)" || {
+            echo "Cloudflare Token 校验失败：请确认 GitHub Secret CLOUDFLARE_API_TOKEN 只保存 token 原文（不要带 Bearer、引号或多余空格），并拥有 Account Settings Read 权限。" >&2
+            exit 1
+          }
+          ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
+          if [ -z "$ACCOUNT_ID" ]; then
+            ACCOUNT_ID="$(printf '%s' "$ACCOUNTS_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(!j.success||!Array.isArray(j.result)||!j.result.length)process.exit(1);process.stdout.write(j.result[0].id||"")}catch(e){process.exit(1)}})')" || true
+          fi
+          if [ -z "$ACCOUNT_ID" ]; then
+            echo "无法从 Cloudflare Token 获取 Account ID，请检查 Token 权限或显式配置 GitHub Variable CF_ACCOUNT_ID" >&2
+            exit 1
+          fi
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_ID" >> "$GITHUB_ENV"
 
       - name: 安装依赖
         working-directory: worker
