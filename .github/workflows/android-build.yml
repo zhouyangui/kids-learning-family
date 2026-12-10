@@ -28,23 +28,25 @@ jobs:
           java-version: '17'
 
       # ubuntu-latest 自带 SDK，但 setup-android@v3 会执行已下线的 `sdkmanager tools` 而失败。
-      # 直接复用 runner 预装 SDK，接受 license 并把 sdkmanager 放进 PATH。
+      # 直接复用 runner 预装 SDK；cmdline-tools 版本会变，用 find 动态定位 sdkmanager。
       - name: Setup Android SDK (runner preinstalled)
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          CMDLINE="$SDK/cmdline-tools/16.0/bin"
+          SDKMANAGER=$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -1)
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "$CMDLINE" >> "$GITHUB_PATH"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
-          if [ -x "$CMDLINE/sdkmanager" ]; then
-            yes | "$CMDLINE/sdkmanager" --licenses > /dev/null || true
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
           fi
 
       - name: Install NDK r26 + 移除预装 r29（tauri-cli 会挑最高的 NDK，r29 preview 致构建失败）
         run: |
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          SDKMANAGER="$SDK/cmdline-tools/16.0/bin/sdkmanager"
+          SDKMANAGER="${SDKMANAGER:-$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -1)}"
+          if [ -z "$SDKMANAGER" ]; then echo "sdkmanager not found" >&2; exit 1; fi
           "$SDKMANAGER" "ndk;26.1.10909125"
           rm -rf "$SDK/ndk/29.0.14206865" || true
           NDK="$SDK/ndk/26.1.10909125"
