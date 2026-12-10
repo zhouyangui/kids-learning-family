@@ -127,7 +127,9 @@ jobs:
 
       - name: 迁移 D1 表结构
         working-directory: worker
-        run: npx wrangler d1 execute child-video-db --remote --file=./schema.sql -y
+        run: |
+          npx wrangler d1 execute child-video-db --remote --file=./schema.sql -y
+          npx wrangler d1 execute child-video-db --remote --file=./migrations/0002_family.sql -y
 
       - name: 写入 Worker Secrets
         working-directory: worker
