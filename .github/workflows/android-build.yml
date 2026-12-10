@@ -43,9 +43,11 @@ jobs:
 
       - name: Install NDK r26 + 移除预装 r29（tauri-cli 会挑最高的 NDK，r29 preview 致构建失败）
         run: |
-          sdkmanager "ndk;26.1.10909125"
-          rm -rf "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/29.0.14206865" || true
-          NDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/26.1.10909125"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDKMANAGER="$SDK/cmdline-tools/16.0/bin/sdkmanager"
+          "$SDKMANAGER" "ndk;26.1.10909125"
+          rm -rf "$SDK/ndk/29.0.14206865" || true
+          NDK="$SDK/ndk/26.1.10909125"
           for k in NDK_HOME ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME; do
             echo "$k=$NDK" >> "$GITHUB_ENV"
           done
