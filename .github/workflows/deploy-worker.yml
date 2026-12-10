@@ -89,17 +89,29 @@ jobs:
       - name: 准备 R2 桶与 D1 数据库
         working-directory: worker
         run: |
-          npx wrangler r2 bucket create child-video || true
+          set -o pipefail
+          R2_LOG=/tmp/r2-create.log
+          if ! npx wrangler r2 bucket create child-video 2>&1 | tee "$R2_LOG"; then
+            if grep -Eq '10042|enable R2|Please enable R2' "$R2_LOG"; then
+              echo "Cloudflare 账号尚未启用 R2：请在 Cloudflare Dashboard → R2 启用（可能需要绑定付款方式），然后重跑工作流。" >&2
+            fi
+            if ! grep -Eqi 'already exists|已存在' "$R2_LOG"; then exit 1; fi
+          fi
+
           DBID="${{ vars.D1_DATABASE_ID }}"
           if [ -z "$DBID" ]; then
-            OUT=$(npx wrangler d1 create child-video-db --json 2>/dev/null || true)
-            DBID=$(echo "$OUT" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(j.uuid||j.id||"")}catch(e){console.log("")}})')
+            npx wrangler d1 create child-video-db --json > /tmp/d1-create.json 2> /tmp/d1-create.err || true
+            DBID=$(node -e 'const fs=require("fs");try{const j=JSON.parse(fs.readFileSync("/tmp/d1-create.json","utf8"));process.stdout.write(j.uuid||j.id||"")}catch(e){}')
             if [ -z "$DBID" ]; then
-              LIST=$(npx wrangler d1 list --json)
-              DBID=$(echo "$LIST" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const x=(Array.isArray(a)?a:[]).find(v=>v.name==="child-video-db");console.log(x?(x.uuid||x.id||""):"")}catch(e){console.log("")}})')
+              echo "D1 创建失败或返回非 JSON，原始输出如下（不含密钥）：" >&2
+              cat /tmp/d1-create.err >&2
+              cat /tmp/d1-create.json >&2
+              npx wrangler d1 list --json > /tmp/d1-list.json 2> /tmp/d1-list.err || true
+              cat /tmp/d1-list.err >&2
+              DBID=$(node -e 'const fs=require("fs");try{const a=JSON.parse(fs.readFileSync("/tmp/d1-list.json","utf8"));const x=(Array.isArray(a)?a:[]).find(v=>v.name==="child-video-db");process.stdout.write(x?(x.uuid||x.id||""):"")}catch(e){}')
             fi
           fi
-          if [ -z "$DBID" ]; then echo "无法获取 D1 database_id，请检查 Cloudflare API Token 权限" >&2; exit 1; fi
+          if [ -z "$DBID" ]; then echo "无法获取 D1 database_id，请检查 Cloudflare API Token 的 D1 编辑权限" >&2; exit 1; fi
           echo "D1_DATABASE_ID=$DBID" >> "$GITHUB_ENV"
           echo "使用 D1: $DBID"
 
